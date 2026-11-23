@@ -80,9 +80,6 @@
 [submodule "vim/pack/packages/opt/nvim-highlight-colors"]
 	path = vim/pack/packages/opt/nvim-highlight-colors
 	url = https://github.com/brenoprata10/nvim-highlight-colors.git
-[submodule "vim/pack/packages/opt/copilot.vim"]
-	path = vim/pack/packages/opt/copilot.vim
-	url = https://github.com/github/copilot.vim
 [submodule "vim/pack/packages/start/none-ls.nvim"]
 	path = vim/pack/packages/start/none-ls.nvim
 	url = https://github.com/nvimtools/none-ls.nvim.git
