@@ -558,6 +558,213 @@ function Pwsh-Check-Health() {
     }
 }
 
+function _Normalize-RepoRelativePath {
+    Param(
+        [AllowEmptyString()]
+        [String]
+        $Path
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $Path
+    }
+
+    $normalized = $Path.Trim().TrimEnd([char[]]@('/', '\')).Replace('\', '/')
+    if ($normalized.StartsWith('./')) {
+        $normalized = $normalized.Substring(2)
+    }
+    return $normalized
+}
+
+function _Get-CwdScopeRelativeToRepoRoot {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $RepoRoot
+    )
+
+    $repoRootResolved = (Resolve-Path -LiteralPath $RepoRoot).Path
+    $cwd = (Get-Location).ProviderPath
+
+    if (-not $cwd.StartsWith($repoRootResolved, [StringComparison]::OrdinalIgnoreCase)) {
+        return @()
+    }
+
+    $relative = [System.IO.Path]::GetRelativePath($repoRootResolved, $cwd)
+    if ([string]::IsNullOrWhiteSpace($relative) -or $relative -eq '.') {
+        return @()
+    }
+
+    return @(_Normalize-RepoRelativePath $relative)
+}
+
+function _Merge-ScopePaths {
+    Param(
+        [String[]]
+        $ScopePaths,
+        [String[]]
+        $ExtraPaths
+    )
+
+    return @($ScopePaths + $ExtraPaths |
+        ForEach-Object { _Normalize-RepoRelativePath $_ } |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+        Select-Object -Unique)
+}
+
+function _Get-GitSubmodulePaths {
+    Param(
+        [String[]]
+        $ScopePaths = @(),
+        [String]
+        $RepoRoot = ""
+    )
+
+    if ($RepoRoot -ne "") {
+        Push-Location $RepoRoot
+    }
+    try {
+        $raw = @(git config --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>$null)
+    }
+    finally {
+        if ($RepoRoot -ne "") {
+            Pop-Location
+        }
+    }
+    if ($raw.Count -eq 0) {
+        return @()
+    }
+
+    $paths = foreach ($line in $raw) {
+        $parts = $line -split '\s+', 2
+        if ($parts.Length -eq 2) {
+            $parts[1]
+        }
+    }
+
+    $paths = @($paths | ForEach-Object { _Normalize-RepoRelativePath $_ })
+
+    if (-not $ScopePaths -or $ScopePaths.Count -eq 0) {
+        return @($paths | Select-Object -Unique)
+    }
+
+    $scoped = @()
+    $scopeNorms = @($ScopePaths | ForEach-Object { _Normalize-RepoRelativePath $_ })
+    foreach ($sub in $paths) {
+        foreach ($scopeNorm in $scopeNorms) {
+            if ($sub -eq $scopeNorm -or
+                $scopeNorm.StartsWith("$sub/") -or
+                $sub.StartsWith("$scopeNorm/")) {
+                $scoped += $sub
+                break
+            }
+        }
+    }
+    return @($scoped | Select-Object -Unique)
+}
+
+function _Get-SubmoduleDiffNameOnly {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $SubmodulePath,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $LeftRef,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $RightRef,
+        [String]
+        $RepoRoot = ""
+    )
+
+    $subDir = if ($RepoRoot -ne "") {
+        Join-Path -Path $RepoRoot -ChildPath $SubmodulePath
+    }
+    else {
+        $SubmodulePath
+    }
+
+    if (-not (Test-Path -LiteralPath $subDir -ErrorAction SilentlyContinue)) {
+        return @()
+    }
+
+    $gitCmd = if ($RepoRoot -ne "") { @("-C", $RepoRoot) } else { @() }
+    $left = & git @gitCmd rev-parse "${LeftRef}:${SubmodulePath}" 2>$null
+    if (-not $left) {
+        return @()
+    }
+    $right = & git @gitCmd rev-parse "${RightRef}:${SubmodulePath}" 2>$null
+    if (-not $right) {
+        return @()
+    }
+    if ($left -eq $right) {
+        return @()
+    }
+
+    $names = @(git -C $subDir diff --name-only $left $right 2>$null)
+    return @($names | ForEach-Object { "$SubmodulePath/$_" })
+}
+
+function _Get-SubmoduleWorkingDiffNameOnly {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $SubmodulePath,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Branch,
+        [String]
+        $RepoRoot = ""
+    )
+
+    $subDir = if ($RepoRoot -ne "") {
+        Join-Path -Path $RepoRoot -ChildPath $SubmodulePath
+    }
+    else {
+        $SubmodulePath
+    }
+
+    if (-not (Test-Path -LiteralPath $subDir -ErrorAction SilentlyContinue)) {
+        return @()
+    }
+
+    $gitCmd = if ($RepoRoot -ne "") { @("-C", $RepoRoot) } else { @() }
+    $branchCommit = & git @gitCmd rev-parse "${Branch}:${SubmodulePath}" 2>$null
+    if (-not $branchCommit) {
+        return @()
+    }
+
+    $names = @(git -C $subDir diff --name-only $branchCommit 2>$null)
+    return @($names | ForEach-Object { "$SubmodulePath/$_" })
+}
+
+function _Get-Diff-Branches-SubmoduleFiles {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Branch,
+        [String]
+        $Target = "",
+        [String[]]
+        $ScopePaths = @(),
+        [String]
+        $RepoRoot = ""
+    )
+
+    $files = @()
+    foreach ($sub in (_Get-GitSubmodulePaths -ScopePaths $ScopePaths -RepoRoot $RepoRoot)) {
+        if ($Target -ne "") {
+            $files += _Get-SubmoduleDiffNameOnly -SubmodulePath $sub -LeftRef $Branch -RightRef $Target `
+                -RepoRoot $RepoRoot
+        }
+        else {
+            $files += _Get-SubmoduleWorkingDiffNameOnly -SubmodulePath $sub -Branch $Branch -RepoRoot $RepoRoot
+        }
+    }
+    return @($files | Select-Object -Unique)
+}
+
 function Diff-Branches() {
     Param(
         [Parameter(Position=0, Mandatory=$true)]
@@ -568,7 +775,13 @@ function Diff-Branches() {
         $Target="",
         [Parameter(Mandatory=$false)]
         [Switch]
-        $Neovide
+        $Neovide,
+        [Parameter(Mandatory=$false)]
+        [Switch]
+        $Submodules,
+        [Parameter(ValueFromRemainingArguments=$true)]
+        [String[]]
+        $Paths = @()
     )
 
     $nvimrcExists = $false
@@ -581,26 +794,78 @@ function Diff-Branches() {
         $arguments = '+'
     }
 
+    $repoRoot = (git rev-parse --show-toplevel 2>$null)
+    if (-not $repoRoot) {
+        Write-Error "Diff-Branches must be run inside a git repository."
+        return
+    }
+
+    if ($Submodules) {
+        $superRoot = (git rev-parse --show-superproject-working-tree 2>$null)
+        if ($superRoot) {
+            $repoRoot = $superRoot
+        }
+    }
+
+    $explicitScope = @()
+    if ($Paths -and $Paths.Count -gt 0) {
+        $explicitScope = @($Paths | ForEach-Object { _Normalize-RepoRelativePath $_ })
+    }
+
+    $parentScope = $explicitScope
+    $submoduleScope = @()
+    if ($Submodules) {
+        $parentScope = _Get-CwdScopeRelativeToRepoRoot -RepoRoot $repoRoot
+        $submoduleScope = $explicitScope
+    }
+
+    $pathArgs = @()
+    if ($parentScope.Count -gt 0) {
+        $pathArgs = @('--') + $parentScope
+    }
+
+    $submoduleFiles = @()
+    if ($Submodules) {
+        $submoduleFiles = _Get-Diff-Branches-SubmoduleFiles -Branch $Branch -Target $Target `
+            -ScopePaths $submoduleScope -RepoRoot $repoRoot
+    }
+
 	if ($Target -ne "") {
         $arguments += "nmap <leader>d :lua require('vimrc').gdiffsplit('$Branch', '$Target')<CR>"
-        $files = $(git diff $Branch $Target --name-only)
-        $hash = $(git rev-parse $Branch)
-        $git_path = $(git rev-parse --git-path /$hash)
-        $branch_files = $(git diff --name-only $Branch $Target | ForEach-Object { "fugitive:///$git_path/$_"})
+        $repoFiles = @(git -C $repoRoot diff $Branch $Target --name-only @pathArgs)
+        $files = @($repoFiles + $submoduleFiles | Select-Object -Unique)
+        $hash = $(git -C $repoRoot rev-parse $Branch)
+        $git_path = $(git -C $repoRoot rev-parse --git-path /$hash)
+        $submoduleSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($f in $submoduleFiles) {
+            [void]$submoduleSet.Add($f)
+        }
+        $branch_files = foreach ($f in $files) {
+            if ($submoduleSet.Contains($f)) {
+                $f
+            }
+            else {
+                "fugitive:///$git_path/$f"
+            }
+        }
         if ($Neovide) {
-            neovide --fork --no-tabs $branch_files -- $arguments
+            neovide --fork --no-tabs @($branch_files) -- $arguments
         }
         else {
-            nvim $arguments -- $branch_files
+            & nvim $arguments -- @($branch_files)
         }
 	}
     else {
         $arguments += "nmap <leader>d :Gdiffsplit! $Branch<CR>"
+        $files = @(git -C $repoRoot diff $Branch --name-only @pathArgs)
+        if ($Submodules) {
+            $files = @($files + $submoduleFiles | Select-Object -Unique)
+        }
         if ($Neovide) {
-            neovide --fork --no-tabs $(git diff $Branch --name-only) -- $arguments
+            neovide --fork --no-tabs @($files) -- $arguments
         }
         else {
-            nvim $arguments -- $(git diff $Branch --name-only)
+            & nvim $arguments -- @($files)
         }
     }
 }
