@@ -831,7 +831,9 @@ function Diff-Branches() {
     }
 
 	if ($Target -ne "") {
-        $arguments += "nmap <leader>d :lua require('vimrc').gdiffsplit('$Branch', '$Target')<CR>"
+        $arguments += "nmap <leader>d :lua require('vimrc').gdiffsplit('$Branch', '$Target')<CR> "
+        $arguments += "nmap <leader>ra :MkReviewAdd<CR> "
+        $arguments += "nmap <leader>rn :MkReviewNoteAdd<CR> "
         $repoFiles = @(git -C $repoRoot diff $Branch $Target --name-only @pathArgs)
         $files = @($repoFiles + $submoduleFiles | Select-Object -Unique)
         $hash = $(git -C $repoRoot rev-parse $Branch)

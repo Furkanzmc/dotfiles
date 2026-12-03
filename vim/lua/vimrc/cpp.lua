@@ -6,6 +6,16 @@ local bo = vim.bo
 local log = require("vimrc.log")
 local M = {}
 
+local source_suffixes = { [".c"] = true, [".cc"] = true, [".cpp"] = true, [".cxx"] = true }
+local header_suffixes = {
+    [".h"] = true,
+    [".hh"] = true,
+    [".hpp"] = true,
+    [".hxx"] = true,
+    ["_p.h"] = true,
+    ["_p_p.h"] = true,
+}
+
 local function setup_cmake_commands(opts)
     local functions = {}
     functions.build_project = function(output_qf)
@@ -98,12 +108,21 @@ end
 --- @param bufnr integer
 function M.swap_source_header(bufnr)
     local suffixes = string.split(api.nvim_get_option_value("suffixesadd", { buf = bufnr }), ",")
-    local filename = fn.expand("%:t:r")
-    local ext = fn.expand("%:e")
+    local buffer_name = api.nvim_buf_get_name(bufnr)
+    local filename = fn.fnamemodify(buffer_name, ":t:r")
+    local ext = fn.fnamemodify(buffer_name, ":e")
     local path = api.nvim_get_option_value("path", { buf = bufnr })
 
+    local current_suffix = "." .. ext
+    local target_suffixes
+    if source_suffixes[current_suffix] then
+        target_suffixes = header_suffixes
+    elseif header_suffixes[current_suffix] then
+        target_suffixes = source_suffixes
+    end
+
     suffixes = table.filter(suffixes, function(s)
-        return s ~= "." .. ext
+        return s ~= current_suffix and (target_suffixes == nil or target_suffixes[s])
     end)
 
     local found = false
@@ -111,7 +130,7 @@ function M.swap_source_header(bufnr)
         local file = fn.findfile(filename .. suffix, path)
         if file ~= "" then
             found = true
-            vim.api.nvim_command("edit " .. fn.fnamemodify(file, ":p"))
+            vim.api.nvim_command("edit " .. fn.fnameescape(fn.fnamemodify(file, ":p")))
             break
         end
     end

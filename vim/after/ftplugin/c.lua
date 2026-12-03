@@ -4,4 +4,4 @@ end
 
 vim.cmd([[:runtime! ftplugin/cpp.lua]])
 
-vim.opt_local.suffixesadd = ".c,.h"
+vim.opt_local.suffixesadd:append(".h")
