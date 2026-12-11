@@ -1,0 +1,3 @@
+# zsh plugin bootstrap (used by install-plugins.sh)
+# format: <vendor_dir_name>|<homebrew_formula>|<git_url>
+zsh-autosuggestions|zsh-autosuggestions|https://github.com/zsh-users/zsh-autosuggestions.git

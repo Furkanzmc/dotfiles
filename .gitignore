@@ -1,5 +1,6 @@
 vim/temp_dirs/*
 pwsh/tmp_dirs/*
+zsh/tmp_dirs/*
 vim/temp_dirs/yankring_history_v2.txt
 tags
 Session.vim

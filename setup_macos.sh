@@ -32,6 +32,14 @@ else
     done < "$packages_file"
 fi
 
+zsh_plugins_script="${HOME}/.dotfiles/zsh/install-plugins.sh"
+if [[ -x "$zsh_plugins_script" ]]; then
+    echo "Ensuring zsh plugins are installed..."
+    "$zsh_plugins_script"
+else
+    echo "Missing zsh plugin installer: $zsh_plugins_script"
+fi
+
 # Create the "Development" folder
 dev_folder="$HOME/Development"
 if [ ! -d "$dev_folder" ]; then
@@ -49,18 +57,23 @@ else
     echo ".nvim.lua already exists!"
 fi
 
-# Check if the current login shell is PowerShell (pwsh)
+# Default login shell: zsh
 current_shell=$(dscl . -read ~/ UserShell | awk '{print $2}')
-if [ "$current_shell" != "/usr/local/bin/pwsh" ]; then
-    echo "Changing the login shell to PowerShell (pwsh)..."
-    chsh -s /usr/local/bin/pwsh
-    if [ $? -ne 0 ]; then
-        echo "Failed to change the login shell to PowerShell (pwsh)."
-    else
-        echo "Login shell changed to PowerShell (pwsh)."
-    fi
+if ! command -v zsh &>/dev/null; then
+    echo "zsh is not available; skipping login shell change."
 else
-    echo "Login shell is already set to PowerShell (pwsh)."
+    zsh_path="$(command -v zsh)"
+    if [ "$current_shell" != "$zsh_path" ]; then
+        echo "Changing the login shell to zsh ($zsh_path)..."
+        chsh -s "$zsh_path"
+        if [ $? -ne 0 ]; then
+            echo "Failed to change the login shell to zsh."
+        else
+            echo "Login shell changed to zsh ($zsh_path)."
+        fi
+    else
+        echo "Login shell is already set to zsh ($zsh_path)."
+    fi
 fi
 
 if ! command -v nvim &> /dev/null; then

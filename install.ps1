@@ -59,6 +59,11 @@ if (-Not (Test-Path -Path $nvimConfigPath)) {
 New-Item -Force -ItemType SymbolicLink -Path "$nvimConfigPath/init.lua" -Target "$HOME/.dotfiles/vim/init.lua"
 
 if ($IsMacOS) {
+    $zshPluginInstaller = Join-Path -Path $HOME -ChildPath ".dotfiles/zsh/install-plugins.sh"
+    if (Test-Path -LiteralPath $zshPluginInstaller) {
+        & /bin/bash $zshPluginInstaller
+    }
+
     New-Item -ItemType Directory -Force -Path "$HOME/.config/karabiner/assets/complex_modifications/"
     New-Item -Force -ItemType SymbolicLink -Path "$HOME/.config/karabiner/assets/complex_modifications/karabiner_vi_style.json" -Target "$HOME/.dotfiles/karabiner_vi_style.json"
     New-Item -ItemType Directory -Force -Path "~/.hammerspoon/Spoons"
