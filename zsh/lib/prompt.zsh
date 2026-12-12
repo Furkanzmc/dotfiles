@@ -47,26 +47,6 @@ source-local-profile() {
   fi
 }
 
-_zsh_theme_from_system_files() {
-  local theme_file="$HOME/.dotfiles/pwsh/tmp_dirs/system_theme"
-  local current_theme_file="$HOME/.dotfiles/pwsh/tmp_dirs/system_theme_current"
-  local content current_content
-  [[ -f "$theme_file" ]] || return
-  content="$(<"$theme_file")"
-  if [[ -f "$current_theme_file" ]]; then
-    current_content="$(<"$current_theme_file")"
-    if [[ "$content" != "$current_content" ]]; then
-      set-terminal-theme "$content" -EnvOnly
-      print -r -- "$content" >"$current_theme_file"
-    else
-      set-terminal-theme "$content" -EnvOnly
-    fi
-  else
-    set-terminal-theme "$content" -EnvOnly
-    print -r -- "$content" >"$current_theme_file"
-  fi
-}
-
 _zsh_write_git_prompt() {
   local git_dir branch_file branch_name rebase_merge
   local status_file staged modified deleted untracked behind ahead
@@ -139,7 +119,7 @@ _zsh_write_git_prompt() {
 precmd_prompt() {
   local exit_code=$? last_ok=1 loc arrow_color prompt_arrows
   source-local-profile
-  _zsh_theme_from_system_files
+  zsh-apply-system-theme
   (( exit_code != 0 )) && last_ok=0
 
   PS1=""

@@ -22,9 +22,12 @@ if [[ "$OSTYPE" == darwin* ]]; then
 fi
 
 source "$ZSH_LIB/utils.zsh"
+source "$ZSH_LIB/theme.zsh"
 source "$ZSH_LIB/ffmpeg.zsh"
 source "$ZSH_LIB/alias.zsh"
 source "$ZSH_LIB/prompt.zsh"
+
+zsh-apply-system-theme
 source "$ZSH_LIB/vi-mode.zsh"
 source "$ZSH_LIB/autosuggestions.zsh"
 

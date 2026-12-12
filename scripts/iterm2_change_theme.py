@@ -32,24 +32,26 @@ async def main(connection):
             # Themes have space-delimited attributes, one of which will be
             # light or dark.
             parts = theme.split(" ")
+            system_theme_paths = [
+                expanduser("~/.dotfiles/zsh/tmp_dirs/system_theme"),
+                expanduser("~/.dotfiles/pwsh/tmp_dirs/system_theme"),
+            ]
             if "dark" in parts:
                 preset = await iterm2.ColorPreset.async_get(
                     connection, "catppuccin_frappe"
                 )
                 pwsh_args.append("set background=dark")
-                with open(
-                    expanduser("~/.dotfiles/pwsh/tmp_dirs/system_theme"), "w"
-                ) as file_handle:
-                    file_handle.write("dark")
+                theme_value = "dark"
             else:
                 preset = await iterm2.ColorPreset.async_get(
                     connection, "catppuccin_latte"
                 )
                 pwsh_args.append("set background=light")
-                with open(
-                    expanduser("~/.dotfiles/pwsh/tmp_dirs/system_theme"), "w"
-                ) as file_handle:
-                    file_handle.write("light")
+                theme_value = "light"
+
+            for theme_path in system_theme_paths:
+                with open(theme_path, "w", encoding="utf-8") as file_handle:
+                    file_handle.write(theme_value)
 
             run(pwsh_args)
 

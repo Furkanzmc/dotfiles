@@ -9,7 +9,7 @@ statusmessage.new = function(messageText)
     local buildParts = function(message)
         local frame = screen.primaryScreen():frame()
         local file_handle =
-            io.open(os.getenv("HOME") .. "/.dotfiles/pwsh/tmp_dirs/system_theme", "r")
+            io.open(os.getenv("HOME") .. "/.dotfiles/zsh/tmp_dirs/system_theme", "r")
 
         local theme = "light"
         if file_handle then
