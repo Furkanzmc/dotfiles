@@ -10,10 +10,17 @@ fi
 
 compinit -C
 
-# Case-insensitive completion (paths, files, and other matchers).
-zstyle ':completion:*' matcher-list \
-  'm:{a-zA-Z}={A-Za-z}' \
-  'r:|=*| l:|=* r:|=*'
+# Case-insensitive matching everywhere. Do not add `l:|=* r:|=*` to the global
+# matcher-list: it breaks _path_files when completing partial paths (e.g.
+# `cd ~/Development/fa` + menu-complete) with compadd "unknown match specification
+# character `|'".
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
+
+# Directory-changing builtins complete filesystem paths via _path_files.
+zstyle ':completion:*:cd:*' matcher-list \
+  'm:{a-zA-Z}={A-Za-z}' 'r:|/=* r:|=*'
+zstyle ':completion:*:pushd:*' matcher-list \
+  'm:{a-zA-Z}={A-Za-z}' 'r:|/=* r:|=*'
 
 # Git: use Homebrew _git + git-completion.bash (do not set script=true; that sources /usr/bin/true).
 
