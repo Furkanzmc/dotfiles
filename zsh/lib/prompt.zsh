@@ -4,14 +4,14 @@ autoload -Uz colors
 colors
 
 _zsh_git_status_dict() {
-  local -a status
+  local -a git_lines
   local branch_line staged modified new deleted behind ahead
-  status=("${(@f)$(git status --short --branch 2>/dev/null)}") || return 1
-  branch_line="${status[1]}"
-  staged="$(print -l -- "${status[@]}" | grep -cE '^(R|M|D)' || true)"
-  modified="$(print -l -- "${status[@]}" | grep -cE '^(MM| M)' || true)"
-  new="$(print -l -- "${status[@]}" | grep -cE '^(\?\?| \?\?)' || true)"
-  deleted="$(print -l -- "${status[@]}" | grep -cE '^(DD| D)' || true)"
+  git_lines=("${(@f)$(git status --short --branch 2>/dev/null)}") || return 1
+  branch_line="${git_lines[1]}"
+  staged="$(print -l -- "${git_lines[@]}" | grep -cE '^(R|M|D)' || true)"
+  modified="$(print -l -- "${git_lines[@]}" | grep -cE '^(MM| M)' || true)"
+  new="$(print -l -- "${git_lines[@]}" | grep -cE '^(\?\?| \?\?)' || true)"
+  deleted="$(print -l -- "${git_lines[@]}" | grep -cE '^(DD| D)' || true)"
   behind=0 ahead=0
   [[ "$branch_line" =~ 'behind ([0-9]+)' ]] && behind="${match[1]}"
   [[ "$branch_line" =~ 'ahead ([0-9]+)' ]] && ahead="${match[1]}"
@@ -64,7 +64,7 @@ _zsh_write_git_prompt() {
 
   rebase_merge="${git_dir}/rebase-merge"
   if [[ -d "$rebase_merge" ]]; then
-    printf '%s' " $fg[cyan] ${branch_name}$reset_color"
+    printf '%s' " $fg[cyan] ${branch_name} $reset_color"
     printf '%s' "$fg[green]:$reset_color"
     if [[ -f "${rebase_merge}/interactive" ]]; then
       printf '%s' "$fg[blue]REBASE-I$reset_color"
@@ -72,7 +72,7 @@ _zsh_write_git_prompt() {
       printf '%s' "$fg[blue]REBASE-M$reset_color"
     fi
   else
-    printf '%s' " $fg[cyan] ${branch_name}$reset_color"
+    printf '%s' " $fg[cyan] ${branch_name} $reset_color"
   fi
 
   [[ -n "$ZSH_GIT_PROMPT_DISABLED" ]] && {
@@ -80,10 +80,10 @@ _zsh_write_git_prompt() {
     return
   }
 
-  if [[ -z "$ZSH_PROMPT_CACHE_PID" ]] || ! kill -0 "$ZSH_PROMPT_CACHE_PID" 2>/dev/null; then
+  if [[ -z "${ZSH_PROMPT_CACHE_PID:-}" ]] || ! kill -0 "$ZSH_PROMPT_CACHE_PID" 2>/dev/null; then
     ( cache-git-status ) >"$HOME/.dotfiles/zsh/tmp_dirs/out_null" \
       2>"$HOME/.dotfiles/zsh/tmp_dirs/out_null_err" &
-    ZSH_PROMPT_CACHE_PID=$!
+    typeset -g ZSH_PROMPT_CACHE_PID=$!
   fi
 
   status_file="${git_dir}/status_prompt.json"
@@ -102,7 +102,7 @@ _zsh_write_git_prompt() {
   )
 
   if (( staged == 0 && modified == 0 && deleted == 0 && untracked == 0 && behind == 0 && ahead == 0 )); then
-    printf '%s' "$fg[green] ✔  $reset_color"
+    printf '%s' "$fg[green]✔  $reset_color"
     return
   fi
 
