@@ -34,8 +34,8 @@ autoload -Uz select-word-style
 select-word-style bash
 
 # Insert mode bindings (pwsh profile parity where applicable).
-bindkey -M viins '^N' menu-complete
-bindkey -M viins '^P' reverse-menu-complete
+bindkey -M viins '^N' zsh-menu-complete
+bindkey -M viins '^P' zsh-reverse-menu-complete
 bindkey -M viins '^W' backward-kill-word
 bindkey -M emacs '^W' backward-kill-word
 bindkey -M viins '^J' accept-line
