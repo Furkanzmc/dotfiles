@@ -409,6 +409,54 @@ _get_diff_branches_submodule_files() {
   print -l -- "${files[@]}" | sort -u
 }
 
+_git_diff_name_only_between_refs() {
+  local repo_root="$1" left="$2" right="$3"
+  shift 3
+  local -a extra=("$@")
+  local -a names n
+
+  names=("${(@0)$(git -C "$repo_root" diff -z "$left" "$right" --name-only "${extra[@]}")}")
+  for n in "${names[@]}"; do
+    [[ -n "$n" && "$n" != *$'\n'* && "$n" != *$'\r'* ]] && print -r -- "$n"
+  done | LC_ALL=C sort -u
+}
+
+_fugitive_encode_path() {
+  local path="$1"
+  command -v python3 >/dev/null 2>&1 || {
+    print -r -- "$path"
+    return
+  }
+  python3 -c '
+import sys
+path = sys.argv[1]
+out = []
+for char in path:
+    code = ord(char)
+    if char in "%#?" or code < 32 or code == 127:
+        out.append("%%%02X" % code)
+    else:
+        out.append(char)
+sys.stdout.write("".join(out))
+' "$path"
+}
+
+# commit_ref = revision under review; base_ref = parent / base. Always fugitive (never worktree).
+_diff_branches_buffer_for_path() {
+  local repo_root="$1" git_dir="$2" commit_ref="$3" base_ref="$4" path="$5"
+  local encoded ref="$commit_ref"
+
+  [[ "$path" == *$'\n'* || "$path" == *$'\r'* ]] && return 1
+
+  encoded="$(_fugitive_encode_path "$path")"
+  if ! git -C "$repo_root" cat-file -e "${commit_ref}:${path}" 2>/dev/null; then
+    if git -C "$repo_root" cat-file -e "${base_ref}:${path}" 2>/dev/null; then
+      ref="$base_ref"
+    fi
+  fi
+  print -r -- "fugitive://${git_dir}//${ref}/${encoded}"
+}
+
 _diff_branches_open_nvim() {
   local neovide="$1"
   local nvim_cmd="$2"
@@ -486,18 +534,27 @@ diff-branches() {
     submodule_files=("${(@f)$(_get_diff_branches_submodule_files "$branch" "$target" "$repo_root" "${submodule_scope[@]}")}")
   fi
 
-  local -a repo_files files branch_files hash git_path
+  local -a repo_files files branch_files
+  local git_dir commit_ref base_ref
   typeset -A submodule_set
 
   if [[ -n "$target" ]]; then
-    arguments+="nmap <leader>d :lua require('vimrc').gdiffsplit('$branch', '$target')<CR> "
+    commit_ref="$(git -C "$repo_root" rev-parse --verify "$branch^{commit}")" || {
+      echo "diff-branches: not a commit or ref: $branch" >&2
+      return 1
+    }
+    base_ref="$(git -C "$repo_root" rev-parse --verify "$target^{commit}")" || {
+      echo "diff-branches: not a commit or ref: $target" >&2
+      return 1
+    }
+    # gdiffsplit(commit, base) => Gdiffsplit! base for the current buffer.
+    arguments+="nmap <leader>d :lua require('vimrc').gdiffsplit('${commit_ref}', '${base_ref}')<CR> "
     arguments+="nmap <leader>ra :MkReviewAdd<CR> "
     arguments+="nmap <leader>rn :MkReviewNoteAdd<CR> "
-    repo_files=("${(@f)$(git -C "$repo_root" diff "$branch" "$target" --name-only "${path_args[@]}")}")
+    repo_files=("${(@f)$(_git_diff_name_only_between_refs "$repo_root" "$base_ref" "$commit_ref" "${path_args[@]}")}")
     files=("${repo_files[@]}" "${submodule_files[@]}")
-    files=("${(@)$(print -l -- "${files[@]}" | sort -u)}")
-    hash="$(git -C "$repo_root" rev-parse "$branch")"
-    git_path="$(git -C "$repo_root" rev-parse --git-path "/$hash")"
+    files=("${(@f)$(print -l -- "${files[@]}" | LC_ALL=C sort -u)}")
+    git_dir="$(git -C "$repo_root" rev-parse --absolute-git-dir)"
     submodule_set=()
     local f
     for f in "${submodule_files[@]}"; do
@@ -507,8 +564,8 @@ diff-branches() {
     for f in "${files[@]}"; do
       if (( ${+submodule_set[$f]} )); then
         branch_files+=("$f")
-      else
-        branch_files+=("fugitive:///${git_path}/${f}")
+      elif url="$(_diff_branches_buffer_for_path "$repo_root" "$git_dir" "$commit_ref" "$base_ref" "$f")"; then
+        branch_files+=("$url")
       fi
     done
     nvim_cmd="$arguments"
@@ -526,8 +583,19 @@ diff-branches() {
 }
 
 diff-pr() {
-  local pr="$1"
-  local tmp
+  local first="$1"
+  shift
+
+  if git rev-parse --verify "${first}^{commit}" &>/dev/null; then
+    if ! git rev-parse --verify "${first}^^{commit}" &>/dev/null; then
+      echo "diff-pr: commit has no parent (root commit): $first" >&2
+      return 1
+    fi
+    diff-branches "$first" "${first}^" "$@"
+    return $?
+  fi
+
+  local pr="$first" tmp
   tmp="$(mktemp)"
   gh pr diff "$pr" >"$tmp" && git apply "$tmp" && git add .
   rm -f "$tmp"

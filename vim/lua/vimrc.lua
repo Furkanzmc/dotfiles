@@ -138,16 +138,22 @@ function M.run_git(args, is_background_job)
     }
 end
 
--- Creates a diffsplit between two remote files. I could not find a way to do this with Gdiffsplit
--- Expects that Diff-Branches Powershell command was used.
-function M.gdiffsplit(source_branch, target_branch)
-    cmd("Gdiffsplit! " .. target_branch)
+-- Diff fugitive revision:path on both sides (not the worktree). Used by diff-branches / Diff-Branches.
+-- source_revision = commit under review; target_revision = base (parent or other branch).
+function M.gdiffsplit(source_revision, target_revision)
+    local bufname = vim.fn.bufname("%")
+    local buf_revision = bufname:match("fugitive://.-//(%x+)/")
+    local other_revision = target_revision
+    if buf_revision == target_revision then
+        other_revision = source_revision
+    end
+    cmd("Gdiffsplit! >" .. other_revision .. ":%")
     vim.b[api.nvim_get_current_buf()].vimrc_buffer_type = "vimrc_diffsplit"
-    vim.b[api.nvim_get_current_buf()].vimrc_diffsplit_branch = source_branch
+    vim.b[api.nvim_get_current_buf()].vimrc_diffsplit_branch = source_revision
 
     cmd([[normal p]])
     vim.b[api.nvim_get_current_buf()].vimrc_buffer_type = "vimrc_diffsplit"
-    vim.b[api.nvim_get_current_buf()].vimrc_diffsplit_branch = target_branch
+    vim.b[api.nvim_get_current_buf()].vimrc_diffsplit_branch = target_revision
 
     cmd([[normal p]])
 end

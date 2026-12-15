@@ -739,6 +739,93 @@ function _Get-SubmoduleWorkingDiffNameOnly {
     return @($names | ForEach-Object { "$SubmodulePath/$_" })
 }
 
+function _Get-GitDiffNameOnlyBetweenRefs {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $RepoRoot,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Left,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Right,
+        [String[]]
+        $PathArgs = @()
+    )
+
+    $raw = & git -C $RepoRoot diff -z $Left $Right --name-only @PathArgs 2>$null
+    if (-not $raw) {
+        return @()
+    }
+    return @(
+        ($raw -split "`0" | Where-Object { $_ -and $_ -notmatch "[`r`n]" }) |
+            Sort-Object -Unique
+    )
+}
+
+function _Get-FugitiveEncodePath {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Path
+    )
+
+    $py = Get-Command python3 -ErrorAction SilentlyContinue
+    if (-not $py) {
+        return $Path
+    }
+
+    $escapedPath = $Path.Replace("'", "''")
+    $script = @"
+import sys
+path = sys.argv[1]
+out = []
+for char in path:
+    code = ord(char)
+    if char in '%#?' or code < 32 or code == 127:
+        out.append('%%%02X' % code)
+    else:
+        out.append(char)
+sys.stdout.write(''.join(out))
+"@
+    return & python3 -c $script -- $Path
+}
+
+function _Get-Diff-BranchesBufferForPath {
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]
+        $RepoRoot,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $GitDir,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $CommitRef,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $BaseRef,
+        [Parameter(Mandatory=$true)]
+        [String]
+        $Path
+    )
+
+    if ($Path -match "[`r`n]") {
+        return $null
+    }
+
+    $ref = $CommitRef
+    if (-not (git -C $RepoRoot rev-parse --verify "${CommitRef}:${Path}" 2>$null)) {
+        if (git -C $RepoRoot rev-parse --verify "${BaseRef}:${Path}" 2>$null) {
+            $ref = $BaseRef
+        }
+    }
+
+    $encoded = _Get-FugitiveEncodePath -Path $Path
+    return "fugitive://${GitDir}//${ref}/${encoded}"
+}
+
 function _Get-Diff-Branches-SubmoduleFiles {
     Param(
         [Parameter(Mandatory=$true)]
@@ -831,13 +918,23 @@ function Diff-Branches() {
     }
 
 	if ($Target -ne "") {
-        $arguments += "nmap <leader>d :lua require('vimrc').gdiffsplit('$Branch', '$Target')<CR> "
+        $commitRef = git -C $repoRoot rev-parse --verify "${Branch}^{commit}" 2>$null
+        if (-not $commitRef) {
+            Write-Error "Not a commit or ref: $Branch"
+            return
+        }
+        $baseRef = git -C $repoRoot rev-parse --verify "${Target}^{commit}" 2>$null
+        if (-not $baseRef) {
+            Write-Error "Not a commit or ref: $Target"
+            return
+        }
+        $arguments += "nmap <leader>d :lua require('vimrc').gdiffsplit('$commitRef', '$baseRef')<CR> "
         $arguments += "nmap <leader>ra :MkReviewAdd<CR> "
         $arguments += "nmap <leader>rn :MkReviewNoteAdd<CR> "
-        $repoFiles = @(git -C $repoRoot diff $Branch $Target --name-only @pathArgs)
-        $files = @($repoFiles + $submoduleFiles | Select-Object -Unique)
-        $hash = $(git -C $repoRoot rev-parse $Branch)
-        $git_path = $(git -C $repoRoot rev-parse --git-path /$hash)
+        $repoFiles = @(_Get-GitDiffNameOnlyBetweenRefs -RepoRoot $repoRoot -Left $baseRef `
+                -Right $commitRef -PathArgs $pathArgs)
+        $files = @($repoFiles + $submoduleFiles | Sort-Object -Unique)
+        $gitDir = $(git -C $repoRoot rev-parse --absolute-git-dir)
         $submoduleSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach ($f in $submoduleFiles) {
             [void]$submoduleSet.Add($f)
@@ -847,7 +944,11 @@ function Diff-Branches() {
                 $f
             }
             else {
-                "fugitive:///$git_path/$f"
+                $buf = _Get-Diff-BranchesBufferForPath -RepoRoot $repoRoot -GitDir $gitDir `
+                    -CommitRef $commitRef -BaseRef $baseRef -Path $f
+                if ($buf) {
+                    $buf
+                }
             }
         }
         if ($Neovide) {
@@ -876,8 +977,28 @@ function Diff-PR() {
     Param(
         [Parameter(Position=0, Mandatory=$true)]
         [String]
-        $PR
+        $PR,
+        [Parameter(Mandatory=$false)]
+        [Switch]
+        $Neovide,
+        [Parameter(Mandatory=$false)]
+        [Switch]
+        $Submodules,
+        [Parameter(ValueFromRemainingArguments=$true)]
+        [String[]]
+        $Paths = @()
     )
+
+    $commitRef = git rev-parse --verify "${PR}^{commit}" 2>$null
+    if ($commitRef) {
+        $parentRef = git rev-parse --verify "${PR}^^{commit}" 2>$null
+        if (-not $parentRef) {
+            Write-Error "Commit has no parent (root commit): $PR"
+            return
+        }
+        Diff-Branches -Branch $PR -Target "${PR}^" -Neovide:$Neovide -Submodules:$Submodules @Paths
+        return
+    }
 
     $TempFile = New-TemporaryFile
     gh pr diff $PR > $TempFile && git apply $TempFile && git add .
