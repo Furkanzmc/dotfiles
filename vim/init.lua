@@ -408,8 +408,13 @@ end
 
 cmd([[cnoreabbrev time Time]])
 cmd([[cnoreabbrev bc Bclose]])
-cmd([[cnoreabbrev gcpp@ --glob=*.cpp]])
-cmd([[cnoreabbrev gh@ --glob=*.h]])
+if fn.executable("pwsh") == 1 and fn.exists("$VIMRC_PWSH_ENABLED") == 1 then
+    cmd([[cnoreabbrev gcpp@ --glob=*.cpp]])
+    cmd([[cnoreabbrev gh@ --glob=*.h]])
+else
+    cmd([[cnoreabbrev gcpp@ --glob=\*.cpp]])
+    cmd([[cnoreabbrev gh@ --glob=\*.h]])
+end
 
 cmd(
     [[cnoreabbrev buffs@ <C-R>=luaeval("table.concat(require'vimrc.buffers'.get_buffer_names(), ' ')")<CR>]]
