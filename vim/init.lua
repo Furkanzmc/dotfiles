@@ -1181,6 +1181,7 @@ end
 
 if vim.o.loadplugins == true then
     keymap.set("n", "gh", ":call help#search_docs()<CR>", { silent = true })
+    keymap.set("x", "gh", ":<C-u>call help#search_docs_visual()<CR>", { silent = true })
     cmd([[command! -nargs=1 Search :call help#search_docs(<f-args>)]])
 end
 
